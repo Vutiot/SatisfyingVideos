@@ -9,21 +9,20 @@ import sys
 import numpy as np
 
 from shorts.common import synth as S
-from shorts.common.caption import caption
+from shorts.common.hud import GOLD, IVORY, hud
 from shorts.common.video import FPS, H, W, Writer, mux, out_dir
-from shorts.painted.brush import BRISTLE, daub, finish, splatter, stroke, wash
+from shorts.painted.brush import daub, fade, finish, night, stroke
 
 NAME = "interval_flowers"
 PASS = 2.0                      # seconds for one closed flower
 SCALES = [1.0, .78, .56, .34]   # four nested passes
-CX, CY = W / 2, 800
-R1, R2 = 232, 262
-CAPTION = "2 beats against 1 = 3 petals"
-FLOWERS = [  # p, q, paper, inks, root note, chord
-    (2, 1, (24, 40, 74), [(255, 196, 61), (255, 122, 72), (247, 236, 214), (239, 71, 111)], 45, [57, 60, 64]),
-    (3, 2, (246, 226, 190), [(214, 40, 57), (29, 87, 135), (247, 127, 0), (22, 105, 93)], 41, [53, 57, 60]),
-    (4, 3, (17, 82, 76), [(255, 209, 102), (250, 240, 215), (255, 107, 107), (138, 220, 196)], 48, [55, 60, 64]),
-    (5, 4, (92, 28, 66), [(255, 159, 28), (92, 214, 214), (255, 232, 200), (255, 84, 112)], 43, [55, 59, 62]),
+CX, CY = W / 2, 850
+R1, R2 = 207, 233
+FLOWERS = [  # p, q, root note, chord
+    (2, 1, 45, [57, 60, 64]),
+    (3, 2, 41, [53, 57, 60]),
+    (4, 3, 48, [55, 60, 64]),
+    (5, 4, 43, [55, 59, 62]),
 ]
 SECTION = PASS * len(SCALES)
 DUR = SECTION * len(FLOWERS)
@@ -62,7 +61,7 @@ def events():
 def audio(path):
     m = S.Mix(DUR)
     scale = [0, 2, 4, 7, 9]
-    for f, (p, q, _pa, _in, root, chord) in enumerate(FLOWERS):
+    for f, (p, q, root, chord) in enumerate(FLOWERS):
         t0 = f * SECTION
         m.add(S.pad([root + 12] + chord, SECTION), t0, .5, 0, .5)
         # The interval itself, held: root and root * p / q.
@@ -72,7 +71,7 @@ def audio(path):
             m.add(S.kalimba(root + 24), t0 + b * PASS, .35, -.3, .5)
             m.add(S.kalimba(root + 24 + up), t0 + b * PASS, .35, .3, .5)
     for t, kind, f, k, i in events():
-        p, q, _a, _b, root, chord = FLOWERS[f]
+        p, q, root, chord = FLOWERS[f]
         if kind == "petal":
             deg = (i * 2 + k) % 10
             n = root + 24 + scale[deg % 5] + 12 * (deg // 5)
@@ -80,89 +79,56 @@ def audio(path):
             if k == 3:
                 m.add(S.bell(n + 12), t, .16, 0, .6)
         elif kind == "arm1":
-            m.add(S.kick(), t, .75 if i == 0 else .5, 0, .04)
+            m.add(S.thud(64, 1.2), t, .42 if i == 0 else .3, 0, .2)
         elif kind == "arm2":
-            m.add(S.wood(760), t, .5, .35, .2)
+            m.add(S.wood(760), t, .22, .35, .4)
         else:
-            m.add(S.hiss(WIPE + .1, 700, 5000), t, 1.5, 0, .25)
-            m.add(S.thud(60), t, .8, 0, .2)
-    for i in range(int(DUR / .25)):
-        m.add(S.shaker(), i * .25, .5 if i % 2 else .28, -.35, .1)
+            m.add(S.thud(50, 1.6), t, .7, 0, .4)
     m.write(path)
 
 
 def video(path, stills=None):
     w = None if stills else Writer(path)
-    rng = np.random.default_rng(2)
-    sheets = [wash(f[2], seed=9 * i) for i, f in enumerate(FLOWERS)]
+    base, bh = night()
+    img, hgt = base.copy(), bh.copy()
     dots = [e for e in events() if e[1] == "petal"]
-    n = int(round(DUR * FPS))
-    img = hgt = None
+    ivory, gold = np.asarray(IVORY, float), np.asarray(GOLD, float)
     s = 0.0
-    SUB = 10
     # One silent lap of the last flower first, so frame 0 follows from the last frame.
-    for fr in range(-int(SECTION * FPS), n):
+    for fr in range(-int(SECTION * FPS), int(round(DUR * FPS))):
         t = (fr / FPS) % DUR
         f = int(t / SECTION + 1e-9)
-        p, q, paper, inks, *_ = FLOWERS[f]
+        p, q, *_ = FLOWERS[f]
         tl = t - f * SECTION
         k = min(int(tl / PASS + 1e-9), 3)
-        if img is None:
-            img, hgt = (a.copy() for a in sheets[f])
-        ink, sc = inks[k], SCALES[k]
-        u0 = tl / PASS - k
-        # A wide brush sweeps the next sheet over the old flower.
+        sc, u0 = SCALES[k], tl / PASS - k
         if tl < WIPE:
-            a = min(1, (tl + 1 / FPS) / WIPE)
-            edge = int(H * (1 - (1 - a) ** 2))
-            prev = int(H * (1 - (1 - max(0, tl / WIPE)) ** 2))
-            xs = np.arange(W)
-            rag = (BRISTLE[xs % 256, 40 * f].astype(int) + BRISTLE[(xs // 5) % 256, 9]) // 3 - 80
-            yy = np.arange(max(0, prev - 100), H if a >= 1 else min(H, edge + 100))
-            mask = yy[:, None] >= (prev + rag[None] if tl > 0 else -1)
-            if a < 1:
-                mask = mask & (yy[:, None] < edge + rag[None])
-            img[yy] = np.where(mask[..., None], sheets[f][0][yy], img[yy])
-            hgt[yy] = np.where(mask, sheets[f][1][yy], hgt[yy])
-        uu = u0 + np.linspace(0, 1, SUB + 1) / (FPS * PASS)
-        el, tip = curve(p, q, uu, sc)
-        pts = np.stack([CX + tip.real, CY + tip.imag], 1)
-        speed = np.abs(tip[-1] - tip[0])
-        wid = 25 * (.55 + .45 * sc) * np.clip(1.25 - speed / 95, .55, 1.15)
-        s = stroke(img, hgt, pts, wid, ink, s, 44 - 30 * (u0 % .5), k + 4 * f)
-        for e in dots:
-            if e[2] == f and e[3] == k and 0 <= (t - e[0]) < 1 / FPS - 1e-6:
-                splatter(img, hgt, CX + tip[-1].real, CY + tip[-1].imag, 95, 16, ink, rng, 13)
-                daub(img, hgt, CX + tip[-1].real, CY + tip[-1].imag, 38 * (.5 + .5 * sc), ink, rng.uniform(0, 6), 80, fr % 9)
-        if fr < 0:
-            continue
-        if stills is not None and fr not in stills:
+            fade(img, hgt, base, bh, .16)
+        el, tip = curve(p, q, u0 + np.linspace(0, 1, 11) / (FPS * PASS), sc)
+        s = stroke(img, hgt, np.stack([CX + tip.real, CY + tip.imag], 1), 4.2, ivory * (.86 - .13 * k), s, 26, k + 4 * f)
+        if fr < 0 or (stills is not None and fr not in stills):
             continue
         a, h = img.copy(), hgt.copy()
         boil = (fr // 5) % 7
-        C = np.array([CX, CY])
-        E = np.array([CX + el[-1].real, CY + el[-1].imag])
-        T = pts[-1]
-        light = (250, 244, 228) if sum(paper) < 400 else (40, 34, 44)
         ago = min([t - e[0] for e in dots if e[0] <= t + 1e-9] or [9])
-        pop = np.exp(-ago / .09)
-        ang = 2 * np.pi * q * u0
-        ring = C + R1 * sc * np.stack([np.cos(np.linspace(0, 6.3, 60)), np.sin(np.linspace(0, 6.3, 60))], 1)
-        stroke(a, h, ring, 3, light, boil * 77, -5, boil)
-        stroke(a, h, np.linspace(C, E, 12), 13, light, 0, 50, boil)
-        stroke(a, h, np.linspace(E, T, 12), 10, light, 0, 50, boil + 1)
-        daub(a, h, *C, 34, inks[(k + 1) % 4], ang, 90, boil)
-        daub(a, h, *E, 27, inks[(k + 2) % 4], ang, 90, boil + 1)
-        daub(a, h, *T, 36 + 34 * pop, light, ang, 90, boil + 2)
-        daub(a, h, *T, 24 + 24 * pop, ink, ang, 95, boil + 3)
-        # The two hands of the rhythm: q beats above, p beats below.
-        for row, m in ((0, q), (1, p)):
-            for i in range(m):
-                since = (u0 - i / m) % 1 * PASS
-                hit = np.exp(-since / .16)
-                x = CX + (i - (m - 1) / 2) * 640 / m
-                daub(a, h, x, 1405 + 88 * row, 20 + 20 * hit, inks[row] if since < PASS / m else light, .4, 85, i + boil)
-        out = caption(finish(a, h, fr, 1 + .05 * pop), CAPTION, t, light)
+        pop = np.exp(-ago / .12)
+        # The freshest part of the line is gold and thins out behind the tip.
+        back = min(tl - k * PASS, .55)
+        e2, tail = curve(p, q, u0 - np.linspace(back, 0, 70) / PASS, sc)
+        stroke(a, h, np.stack([CX + tail.real, CY + tail.imag], 1), np.linspace(.6, 6.5, 70), gold, s, 34, boil)
+        C, E, T = np.array([CX, CY]), np.array([CX + el[0].real, CY + el[0].imag]), np.array([CX + tip[0].real, CY + tip[0].imag])
+        stroke(a, h, np.linspace(C, E, 12), 2.4, ivory * .55, boil * 19, 24, boil)
+        stroke(a, h, np.linspace(E, T, 12), 2.4, ivory * .55, boil * 23, 24, boil + 1)
+        daub(a, h, *C, 7, ivory * .8, 0, 95, boil)
+        daub(a, h, *E, 9, ivory * .8, 0, 95, boil + 1)
+        daub(a, h, *T, 15 + 15 * pop, gold, 2 * np.pi * q * u0, 95, boil + 2)
+        for e in dots:                     # each petal tip rings out as a small gold mark
+            if e[2] == f and 0 <= t - e[0] < 1.2:
+                _, z = curve(p, q, [(e[0] - f * SECTION) / PASS - e[3]], SCALES[e[3]])
+                g = np.exp(-(t - e[0]) / .3)
+                if g > .05:
+                    daub(a, h, CX + z[0].real, CY + z[0].imag, 4 + 13 * g, gold, 0, 90, boil)
+        out = hud(finish(a, h, fr), "Two rhythms", "draw one flower", "BEATS", f"{p} : {q}", t / DUR)
         if stills is not None:
             yield fr, out
         else:

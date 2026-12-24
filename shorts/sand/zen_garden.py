@@ -1,7 +1,7 @@
 """Zen garden: steel balls rake a layered flower into coloured sand.
 
 Each ball follows z = a e^(iqs) + b e^(-ips); the figure has p + q tips and a
-note sounds at each tip. At the end a rake combs the garden straight again,
+note sounds at each tip. At the end a line sweeps the sand smooth again,
 which is exactly how the first frame looks.
 """
 import cv2
@@ -9,26 +9,24 @@ import numpy as np
 from numba import njit
 
 from shorts.common import synth as S
-from shorts.common.caption import caption
+from shorts.common.hud import GOLD, IVORY, hud
 from shorts.common.video import FPS, H, W, Writer, mux, out_dir
 from shorts.sand.grains import DUNE, GRIT, SPECK, light_sand
 
 NAME = "zen_garden"
 BEAT = .5
 DUR = 32.0
-CX, CY = W / 2, 880.0
+CX, CY = W / 2, 855.0
 # start, seconds, p, q, a, b, balls, ball radius, groove tint
-FIGURES = [(0.0, 4.5, 11, 7, 330., 165., 2, 25, .46),
-           (4.5, 4.0, 9, 7, 200., 105., 2, 19, .27),
-           (8.5, 4.5, 17, 1, 425., 58., 2, 20, .38),
-           (16.5, 4.0, 13, 11, 300., 190., 3, 22, .98),
-           (20.5, 2.5, 8, 7, 150., 88., 3, 17, .80),
-           (23.0, 4.0, 23, 1, 438., 46., 3, 17, .90)]
+FIGURES = [(0.0, 4.5, 11, 7, 292., 146., 2, 11, .70),
+           (4.5, 4.0, 9, 7, 176., 92., 2, 9, 1.0),
+           (8.5, 4.5, 17, 1, 380., 50., 2, 9, .52),
+           (16.5, 4.0, 13, 11, 268., 170., 3, 10, .70),
+           (20.5, 2.5, 8, 7, 134., 78., 3, 8, 1.0),
+           (23.0, 4.0, 23, 1, 392., 40., 3, 8, .52)]
 # start, end, ground tint left behind
-RAKES = [(13.1, 16.2, .66), (27.1, 31.5, .10)]
-PAL = np.array([(255, 172, 120), (255, 132, 104), (240, 88, 112), (168, 56, 128), (84, 40, 120), (40, 34, 92),
-                (110, 226, 200), (62, 196, 186), (255, 214, 120), (255, 120, 90), (120, 34, 74)], np.float32)
-CAPTION = "Every petal is a note"
+RAKES = [(13.1, 16.2, .01), (27.1, 31.5, .01)]
+PAL = np.array([(6, 9, 13), (88, 84, 78), (238, 230, 212), (240, 182, 84)], np.float32)
 CHORDS = [(45, [57, 60, 64]), (41, [57, 60, 65]), (48, [55, 60, 64]), (43, [55, 59, 62])]
 SCALE = [0, 2, 4, 7, 9]
 
@@ -45,11 +43,6 @@ def path(fig, ball, t):
 def tips(fig):
     t0, d, p, q, a, b, balls, *_ = FIGURES[fig]
     return [t0 + i * d * balls / (p + q) for i in range((p + q) // balls)]
-
-
-def comb(x):
-    """Cross-section left by the rake teeth."""
-    return 4.6 * np.cos(2 * np.pi * x / 36.0)
 
 
 @njit(cache=True, fastmath=True)
@@ -83,13 +76,8 @@ def audio(path_):
     for b in range(16):
         root, ch = CHORDS[b % 4]
         m.add(S.pad(ch, bar), b * bar, .5, 0, .5)
-        for j in (0, 1.5, 2.5):
+        for j in (0, 2):
             m.add(S.bass(root, .7), b * bar + j * BEAT, .65, 0, .05)
-        for j in range(4):
-            if j % 2 == 0:
-                m.add(S.kick(), b * bar + j * BEAT, .55, 0, .06)
-            m.add(S.wood(880 if j % 2 else 660), b * bar + j * BEAT, .22, .4, .3)
-            m.add(S.shaker(), b * bar + (j + .5) * BEAT, .5, -.4, .15)
     for f, fig in enumerate(FIGURES):
         for i, t in enumerate(tips(f)):
             root, _ = CHORDS[int(t / bar) % 4]
@@ -98,25 +86,25 @@ def audio(path_):
             m.add(S.kalimba(n), t, .95, -.5, .45)
             m.add(S.kalimba(n + 12), t + .012, .5, .5, .45)
             m.add(S.marimba(n - 12), t, .35, 0, .3)
-        m.add(S.thud(62), fig[0], 1.0, 0, .2)
+        m.add(S.thud(56, 1.3), fig[0], .6, 0, .35)
     # Rolling: soft sand noise that swells between tips.
     for f, fig in enumerate(FIGURES):
         d = fig[1]
         t = np.arange(int(d * S.SR)) / S.SR
         step = d * fig[6] / (fig[2] + fig[3])
         env = .35 + .65 * np.sin(np.pi * ((t / step) % 1)) ** 2
-        m.add(S.hiss(d, 1800, 9000) * env, fig[0], .8, 0, .1)
+        m.add(S.hiss(d, 1800, 9000) * env, fig[0], .4, 0, .1)
     for r0, r1, _ in RAKES:
         d = r1 - r0
         t = np.arange(int(d * S.SR)) / S.SR
-        m.add(S.hiss(d, 700, 8000) * np.sin(np.pi * t / d) ** .6, r0, 2.0, 0, .2)
+        m.add(S.hiss(d, 700, 8000) * np.sin(np.pi * t / d) ** .6, r0, .9, 0, .2)
         for i in range(20):
             m.add(S.kalimba(57 + 12 * (i // 5) + SCALE[i % 5]), r0 + i * d / 20, .28 + .01 * i, i / 10 - 1, .5)
     m.write(path_)
 
 
-def steel(img, x, y, r, vx, vy):
-    """A polished ball with a cast shadow."""
+def marble(img, x, y, r, vx, vy):
+    """A polished gold ball with a cast shadow."""
     sh = np.zeros((int(r * 5),) * 2, np.float32)
     c = sh.shape[0] // 2
     cv2.ellipse(sh, (int(c + r * .55), int(c + r * .6)), (int(r * 1.15), int(r * .95)), 45, 0, 360, .65, -1)
@@ -128,8 +116,8 @@ def steel(img, x, y, r, vx, vy):
     nz = np.sqrt(np.clip(1 - d2, 0, 1))
     nx, ny = fx / r, fy / r
     ry = 2 * nz * ny
-    base = np.where(ry < .05, 232 + 40 * ry, 70 + 150 * np.clip(ry, 0, 1))[..., None] * np.array([.93, .97, 1.05])
-    base += np.clip(ry, 0, 1)[..., None] * np.array([95, 25, 20])
+    base = np.where(ry < .05, 232 + 40 * ry, 70 + 150 * np.clip(ry, 0, 1))[..., None] * np.array([1.06, .84, .47])
+    base += np.clip(ry, 0, 1)[..., None] * np.array([40, 26, 6])
     spec = np.exp(-((nx + .42) ** 2 + (ny + .45) ** 2) / .02)[..., None] * 255
     ball = np.clip(base * (.5 + .5 * nz[..., None]) + spec, 0, 255)
     al = np.clip((1 - np.sqrt(d2)) * r, 0, 1)[..., None]
@@ -143,12 +131,10 @@ def steel(img, x, y, r, vx, vy):
 
 def video(path_, stills=None):
     w = None if stills else Writer(path_)
-    xs = np.arange(W, dtype=np.float32)
-    flat = np.broadcast_to(comb(xs), (H, W)) + DUNE * 3
-    flat = flat.astype(np.float32)
+    flat = (DUNE * 1.5).astype(np.float32)
 
     def ground(c):
-        return (c + np.clip(.012 * DUNE, -.03, .03) - np.broadcast_to(comb(xs) / 4.6 * .025, (H, W))).astype(np.float32)
+        return (c + np.clip(.006 * DUNE, -.02, .02) ).astype(np.float32)
 
     grounds = [ground(c) for *_, c in RAKES]
     still_tint = grounds[-1]
@@ -192,23 +178,20 @@ def video(path_, stills=None):
                 tint[y0:y1] += (still_tint[y0:y1] - tint[y0:y1]) * k
         if stills is not None and fr not in stills:
             continue
-        light_sand(h, tint, PAL, GRIT, SPECK, out, .42, 1 + .035 * pulse)
+        light_sand(h, tint, PAL, GRIT, SPECK, out, .30, 1 + .035 * pulse)
         img = out.copy()
         if rake is not None and rake < H + 60:
-            y = int(rake)
-            for xx in range(18, W, 36):
-                cv2.line(img, (xx + 9, y + 14), (xx + 9, y - 30), (52, 26, 44), 9, cv2.LINE_AA)
-                cv2.line(img, (xx, y), (xx, y - 48), (222, 178, 120), 8, cv2.LINE_AA)
-            cv2.rectangle(img, (0, y - 74), (W, y - 40), (122, 70, 48), -1)
-            cv2.rectangle(img, (0, y - 84), (W, y - 52), (214, 146, 88), -1)
-            cv2.rectangle(img, (0, y - 84), (W, y - 78), (250, 200, 142), -1)
+            cv2.line(img, (0, int(rake)), (W, int(rake)), GOLD, 2, cv2.LINE_AA)
         for z, r in balls:
-            steel(img, z[0], z[1] - 2, r * (1 + .06 * pulse), 0, 0)
+            marble(img, z[0], z[1] - 2, r * (1 + .06 * pulse), 0, 0)
         for z, r, q in flying:
             up = q * q
-            cv2.circle(img, (int(z[0] + r * (.5 + 5 * up)), int(z[1] + r * (.5 + 5 * up))), int(r * (1 + up)), (60, 26, 50), -1, cv2.LINE_AA)
-            steel(img, z[0], z[1] - 900 * up, r * (1 + 1.6 * up), 0, 0)
-        shot = caption(img, CAPTION, t, (255, 250, 238), y=250)
+            cv2.circle(img, (int(z[0] + r * (.5 + 5 * up)), int(z[1] + r * (.5 + 5 * up))), int(r * (1 + up)), (3, 4, 6), -1, cv2.LINE_AA)
+            marble(img, z[0], z[1] - 900 * up, r * (1 + 1.6 * up), 0, 0)
+        lap = [f for f in FIGURES if (f[0] < RAKES[0][1]) == (t < RAKES[0][1])]
+        total = sum(f[2] + f[3] for f in lap)
+        done = sum(f[6] for j, f in enumerate(FIGURES) if f in lap for tt in tips(j) if tt <= t + 1e-6)
+        shot = hud(img, "Every petal", "is a note", "PETALS", f"{done} / {total}", t / DUR)
         if stills is not None:
             yield fr, shot
         else:

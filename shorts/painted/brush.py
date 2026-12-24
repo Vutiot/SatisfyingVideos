@@ -130,6 +130,20 @@ def wash(col, load=85, step=92, seed=0):
     return img, hgt
 
 
+@njit(cache=True)
+def fade(img, hgt, base, bh, k):
+    """Pull the paint back toward the bare paper."""
+    for y in range(img.shape[0]):
+        for x in range(img.shape[1]):
+            for c in range(3):
+                d = np.int64(base[y, x, c]) - np.int64(img[y, x, c])
+                if d:
+                    s = int(d * k)
+                    img[y, x, c] = np.uint8(np.int64(img[y, x, c]) + (s if s else (1 if d > 0 else -1)))
+            d = np.int64(bh[y, x]) - np.int64(hgt[y, x])
+            hgt[y, x] = np.uint8(np.int64(hgt[y, x]) + int(d * k))
+
+
 def night(col=(6, 9, 13)):
     """Bare black paper: only its tooth shows."""
     img = np.empty((H, W, 3), np.uint8)
