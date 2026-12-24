@@ -24,7 +24,7 @@ R = 8.8
 PER_ROW = 5
 CAPTION = "12 coin flips each. Watch the pile."
 RELEASE = 20.0                  # seconds of pouring
-DRAIN = 26.0
+DRAIN = 25.0
 NCOL = 13
 COLS = np.array([(255, 84, 112), (255, 98, 84), (255, 126, 62), (255, 164, 52), (255, 206, 74), (186, 222, 92),
                  (92, 214, 140), (54, 206, 190), (62, 176, 240), (104, 136, 250), (150, 112, 246), (198, 98, 232), (236, 92, 190)], np.float32)
@@ -41,7 +41,7 @@ def grains():
     n = len(fate)
     steps = int(RELEASE / STEP)
     # Pour rate grows steadily: single notes first, a stream at the end.
-    rate = .25 + 7.2 * (np.arange(steps) / steps) ** 1.5
+    rate = .55 + 7.0 * (np.arange(steps) / steps) ** 1.5
     cum = np.cumsum(rate) / rate.sum() * n
     rel = np.searchsorted(cum, np.arange(n) + .5)
     rel -= rel[0]
@@ -100,6 +100,11 @@ def positions(t):
     x0 = CX + (FATE[fall] - ROWS / 2) * DX + JIT[fall, 0] * 5
     x[fall] = x0 + (SX[fall] - x0) * p
     y[fall] = yy
+    if 22.9 <= t < DRAIN:                   # the piles hop as the curve passes, then all together
+        for t0, amp in ((22.95 + .1 * FATE, 16), (24.25, 26)):
+            q = t - t0
+            hop = amp * np.sin(np.clip(q / .24, 0, 1) * np.pi)
+            y = y - hop * (.35 + .65 * (SLOT // PER_ROW) / 35)
     if t >= DRAIN:                         # the floor opens from the middle outwards
         d = t - DRAIN - .05 * np.abs(FATE - 6) - .012 * (SLOT // PER_ROW) - .02 * RND
         y = np.where(d > 0, y + G / 2 * np.clip(d, 0, 2) ** 2, y)
@@ -136,7 +141,7 @@ def audio(path):
         root, ch = CHORDS[b % 4]
         t = b * bar
         m.add(S.pad(ch, bar), t, .3 + .02 * b, 0, .5)
-        full = 1 <= b < 13
+        full = 1 <= b < 12 or b == 14
         for j in range(8):
             tt = t + j * bar / 8
             if full and (j in (0, 4) or (b >= 6 and j == 3)):
@@ -156,7 +161,9 @@ def audio(path):
     m.add(S.hiss(d, 500, 7000) * np.exp(-np.arange(int(d * S.SR)) / S.SR / .55), DRAIN, 2.4, 0, .3)
     for i in range(12):
         m.add(S.kalimba(81 - [0, 2, 5, 7, 9][i % 5] - 12 * (i // 5)), DRAIN + .1 * i, .4, .5 * (-1) ** i, .5)
-    m.add(S.hiss(1.6, 2000, 9000) * np.linspace(.2, 1, int(1.6 * S.SR)), 28.2, .8, 0, .2)
+    m.add(S.hiss(3.2, 2000, 9000) * np.linspace(.2, 1, int(3.2 * S.SR)), 26.6, .8, 0, .2)
+    for i in range(24):
+        m.add(S.kalimba(PENTA[i % 13] + 12), 26.75 + i * .125, .16 + .012 * i, .5 * (-1) ** i, .4)
     m.write(path)
 
 
@@ -269,8 +276,8 @@ def video(path, stills=None):
         blobs(img, xx, yy, ff, rr_, COLS, R, 5., 6., True)
         blobs(img, xx, yy, ff, rr_, COLS, R, 0., 0., False)
         level = 1 - np.searchsorted(REL, s + 2) / len(REL)
-        if t > 28.2:
-            level = min(1, (t - 28.2) / 1.6)
+        if t > 26.6:
+            level = min(1, (t - 26.6) / 3.0)
             q = np.random.default_rng(fr)
             blobs(img, CX + q.normal(0, 26, 40), q.uniform(-10, 150, 40), q.integers(1, 12, 40), q.random(40), COLS, R, 0., 0., False)
         funnel(img, level, t)

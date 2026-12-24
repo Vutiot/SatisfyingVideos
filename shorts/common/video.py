@@ -46,6 +46,6 @@ def mux(video, wav, out):
     """Join picture and sound at about -14 LUFS (one linear gain, then a peak limiter)."""
     gain = -14 - float(loudness(wav)["input_i"])
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-i", str(wav),
-                    "-c:v", "copy", "-af", f"volume={gain:.2f}dB,alimiter=limit=0.84:level=disabled",
+                    "-c:v", "copy", "-af", f"volume={gain:.2f}dB,alimiter=limit=0.66:attack=2:release=40:level=disabled",
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart",
                     "-shortest", str(out)], check=True)

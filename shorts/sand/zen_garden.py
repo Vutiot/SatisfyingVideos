@@ -25,7 +25,7 @@ FIGURES = [(0.0, 4.5, 11, 7, 330., 165., 2, 25, .46),
            (20.5, 2.5, 8, 7, 150., 88., 3, 17, .80),
            (23.0, 4.0, 23, 1, 438., 46., 3, 17, .90)]
 # start, end, ground tint left behind
-RAKES = [(13.25, 16.25, .66), (28.0, 31.5, .10)]
+RAKES = [(13.1, 16.2, .66), (27.1, 31.5, .10)]
 PAL = np.array([(255, 172, 120), (255, 132, 104), (240, 88, 112), (168, 56, 128), (84, 40, 120), (40, 34, 92),
                 (110, 226, 200), (62, 196, 186), (255, 214, 120), (255, 120, 90), (120, 34, 74)], np.float32)
 CAPTION = "Every petal is a note"
@@ -134,6 +134,8 @@ def steel(img, x, y, r, vx, vy):
     ball = np.clip(base * (.5 + .5 * nz[..., None]) + spec, 0, 255)
     al = np.clip((1 - np.sqrt(d2)) * r, 0, 1)[..., None]
     y0, y1, x0, x1 = max(0, Y), min(H, Y + len(sh)), max(0, X), min(W, X + len(sh))
+    if y1 <= y0 or x1 <= x0:
+        return
     s = np.s_[y0 - Y:y1 - Y, x0 - X:x1 - X]
     p = img[y0:y1, x0:x1] * (1 - sh[s])[..., None]
     img[y0:y1, x0:x1] = (p * (1 - al[s]) + ball[s] * al[s]).astype(np.uint8)
@@ -155,7 +157,7 @@ def video(path_, stills=None):
     SUB = 14
     for fr in range(int(round(DUR * FPS))):
         t = fr / FPS
-        balls = []
+        balls, flying = [], []
         pulse = 0.0
         for f, (t0, d, p, q, a, b, nb, r, col) in enumerate(FIGURES):
             if t0 <= t < t0 + d:
@@ -166,6 +168,11 @@ def video(path_, stills=None):
                         v = v / (np.hypot(*v) + 1e-9)
                         plough(h, tint, *z[j + 1], r, *v, col, .55)
                     balls.append((z[-1], r))
+            # Balls drop in just before their first note and leap away after the last.
+            z0, z1 = path(f, np.arange(nb), t0), path(f, np.arange(nb), t0 + d)
+            for z, q in ((z0, (t0 - t) % DUR / .4), (z1, (t - t0 - d) % DUR / .4)):
+                if 0 < q < 1 and not t0 <= t < t0 + d:
+                    flying += [(p_, r, q) for p_ in z]
             for tt in tips(f):
                 if 0 <= t - tt < .5:
                     pulse = max(pulse, np.exp(-(t - tt) / .1))
@@ -197,6 +204,10 @@ def video(path_, stills=None):
             cv2.rectangle(img, (0, y - 84), (W, y - 78), (250, 200, 142), -1)
         for z, r in balls:
             steel(img, z[0], z[1] - 2, r * (1 + .06 * pulse), 0, 0)
+        for z, r, q in flying:
+            up = q * q
+            cv2.circle(img, (int(z[0] + r * (.5 + 5 * up)), int(z[1] + r * (.5 + 5 * up))), int(r * (1 + up)), (60, 26, 50), -1, cv2.LINE_AA)
+            steel(img, z[0], z[1] - 900 * up, r * (1 + 1.6 * up), 0, 0)
         shot = caption(img, CAPTION, t, (255, 250, 238), y=250)
         if stills is not None:
             yield fr, shot

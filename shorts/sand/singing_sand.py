@@ -81,6 +81,9 @@ def step(P, V, a, b, sg, sg_t, thr, dt, unit):
             if P[i, 2] <= 0:
                 P[i, 2] = 0
                 V[i, 2] = -.32 * V[i, 2] if V[i, 2] < -260 else 0
+        elif np.random.random() < .035:       # the ringing plate keeps the sand fizzing
+            V[i, 2] = 110 + 230 * np.random.random()
+            V[i, 0] = V[i, 1] = 0.0
         x, y = P[i, 0], P[i, 1]
         ca, cb, sa, sb = np.cos(a * pi * x), np.cos(b * pi * x), np.sin(a * pi * x), np.sin(b * pi * x)
         da, db, ta, tb = np.cos(a * pi * y), np.cos(b * pi * y), np.sin(a * pi * y), np.sin(b * pi * y)
