@@ -348,7 +348,7 @@ def render(name, pose, duration, argv):
     step = int(a.get("--step", 1))
     frames = ([int(x) for x in a["--frames"].split(",")] if "--frames" in a else
               list(range(int(a.get("--start", 0)), min(total, int(a.get("--end", total))), step)))
-    out = a.get("--out", os.path.join("build", name, "frames"))
+    out = os.path.abspath(a.get("--out", os.path.join("build", name, "frames")))
     os.makedirs(out, exist_ok=True)
     s.render.engine = "CYCLES"
     dev = gpu(s)
