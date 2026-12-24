@@ -1,0 +1,5 @@
+numpy
+scipy
+numba
+opencv-python-headless
+pillow
