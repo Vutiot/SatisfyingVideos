@@ -1,31 +1,27 @@
-"""Singing sand: 170,000 grains on a vibrating plate find its still lines.
+"""Singing sand: 60,000 grains on a vibrating plate find its still lines.
 
 The plate's shape at each note is u = cos(a pi x) cos(b pi y) +- cos(b pi x) cos(a pi y).
 Grains are shaken wherever the plate moves and rest where u = 0. The pitch
 follows the plate's frequency, which grows with a^2 + b^2.
 """
+import cv2
 import numpy as np
 from numba import njit
 from scipy.ndimage import gaussian_filter
 
 from shorts.common import synth as S
-from shorts.common.caption import caption
+from shorts.common.hud import BLACK, GOLD, IVORY, hud
 from shorts.common.video import FPS, H, W, Writer, mux, out_dir
-from shorts.sand.grains import GRIT
 
 NAME = "singing_sand"
 HOLD = 2.0
-UNIT, X0, Y0 = 500.0, 40.0, 190.0          # the plate is 2 x 3 units
+UNIT, X0, Y0, NY = 440.0, 100.0, 412.0, 2     # the plate is 2 x 2 units
 MODES = [(1, 2, 1), (1, 2, -1), (1, 3, -1), (2, 3, 1), (1, 4, -1), (2, 4, 1), (3, 4, -1), (2, 5, 1),
          (3, 5, -1), (4, 5, 1), (3, 5, 1), (2, 5, -1), (3, 4, 1), (1, 4, 1), (2, 3, -1), (1, 3, 1)]
 DUR = HOLD * len(MODES)
-CAPTION = "Each note draws its own shape"
-GRAINS = 170_000
+GRAINS = 60_000
 SCALE = [0, 3, 5, 7, 10]
 CHORDS = [(45, [57, 60, 64, 69]), (41, [57, 60, 65, 69]), (48, [55, 60, 64, 67]), (43, [55, 59, 62, 67])]
-PALS = np.array([[(255, 92, 88), (255, 190, 70), (255, 226, 120)], [(60, 214, 196), (120, 240, 140), (236, 246, 120)],
-                 [(255, 104, 168), (255, 160, 90), (255, 226, 150)], [(88, 168, 255), (130, 236, 236), (196, 160, 255)]], np.float32)
-
 
 def pitch(a, b):
     """Plate frequency, rounded to A minor pentatonic."""
@@ -50,13 +46,10 @@ def audio(path):
         m.add(S._fade(tone, .01, .1), t, .34, 0, .6)
         m.add(S.bell(n + 12), t, .5, .2, .6)
         m.add(S.marimba(n), t, .8, -.2, .4)
-        m.add(S.kick(), t, 1.0, 0, .08)
-        m.add(S.snap(), t + 2 * beat, .5, 0, .2)
-        m.add(S.kick(), t + 1.5 * beat, .5, 0, .05)
+        m.add(S.thud(52, 1.4), t, .75, 0, .25)
         m.add(S.pad([x for x in ch[:3]], HOLD), t, .45, 0, .5)
-        for j in (0, 1.5, 3):
-            m.add(S.bass(root, .5), t + j * beat, .7, 0, .03)
-        for j in range(1, 8):
+        m.add(S.bass(root, 1.6), t, .55, 0, .05)
+        for j in (2, 3, 5, 6):
             m.add(S.kalimba(ch[(j * 3 + i) % 4] + 12), t + j * beat / 2, .26, .6 * (-1) ** j, .5)
         # Grains landing: a burst of patter that settles.
         d = 1.1
@@ -74,7 +67,7 @@ def step(P, V, a, b, sg, sg_t, thr, dt, unit):
     for i in range(P.shape[0]):
         # Height above the plate (ballistic hop).
         if P[i, 2] > 0 or V[i, 2] > 0:
-            V[i, 2] -= 5200 * dt
+            V[i, 2] -= 3400 * dt
             P[i, 2] += V[i, 2] * dt
             P[i, 0] += V[i, 0] * dt
             P[i, 1] += V[i, 1] * dt
@@ -99,7 +92,7 @@ def step(P, V, a, b, sg, sg_t, thr, dt, unit):
             P[i, 0] = x + vx * k + j * np.random.normal()
             P[i, 1] = y + vy * k + j * np.random.normal()
         P[i, 0] = min(1.999, max(.001, 2 - abs(2 - abs(P[i, 0]))))
-        P[i, 1] = min(2.999, max(.001, 3 - abs(3 - abs(P[i, 1]))))
+        P[i, 1] = min(1.999, max(.001, 2 - abs(2 - abs(P[i, 1]))))
 
 
 @njit(cache=True)
@@ -109,7 +102,7 @@ def kick(P, V, a, b, sg, power):
         x, y = P[i, 0], P[i, 1]
         u = np.cos(a * pi * x) * np.cos(b * pi * y) + sg * np.cos(b * pi * x) * np.cos(a * pi * y)
         V[i, 2] = power * (.12 + .88 * min(1.0, abs(u))) * np.random.random() ** .7
-        side = 5.5e-4 * V[i, 2] if power > 1000 else 5e-5 * V[i, 2]
+        side = 9e-4 * V[i, 2] if power > 900 else 5e-5 * V[i, 2]
         V[i, 0] = side * np.random.normal()
         V[i, 1] = side * np.random.normal()
 
@@ -124,29 +117,19 @@ def heap(P, n, unit):
 
 
 @njit(cache=True, fastmath=True)
-def draw(img, P, order, pal, rnd, sx, sy, unit, x0, y0, flash):
+def draw(img, P, order, still, moving, rnd, sx, sy, unit, x0, y0):
     hh, ww = img.shape[0], img.shape[1]
-    for i in range(P.shape[0]):                       # shadows first
-        z = P[i, 2]
-        X, Y = int(x0 + P[i, 0] * unit + 2 + .35 * z), int(y0 + P[i, 1] * unit + 2 + .35 * z)
-        if 0 <= X < ww - 2 and 0 <= Y < hh - 2:
-            for q in range(2):
-                for r in range(2):
-                    for c in range(3):
-                        img[Y + q, X + r, c] = np.uint8(img[Y + q, X + r, c] * .62)
     for i in order:
         z = P[i, 2]
         X, Y = int(x0 + P[i, 0] * unit), int(y0 + P[i, 1] * unit - z)
-        s = 2 + (rnd[i] > .72) + int(z > 60)
+        s = 2 + (rnd[i] > .8)
         if not (0 <= X < ww - s and 0 <= Y < hh - s):
             continue
         gy, gx = min(sx.shape[0] - 1, int(P[i, 1] * unit / 4)), min(sx.shape[1] - 1, int(P[i, 0] * unit / 4))
-        lit = (.62 + .55 * rnd[i]) * (1 + (0.0 if z > 6 else max(-.45, min(.5, sx[gy, gx] + sy[gy, gx])))) * flash
-        t = min(.999, max(0.0, P[i, 1] / 3 * .75 + .25 * rnd[(i * 7) % len(rnd)])) * 2
-        k = int(t)
-        f = t - k
+        lit = (.62 + .55 * rnd[i]) * (1 + (0.0 if z > 6 else max(-.5, min(.5, sx[gy, gx] + sy[gy, gx]))))
+        f = min(1.0, z / 24.0)
         for c in range(3):
-            v = (pal[k, c] * (1 - f) + pal[k + 1, c] * f) * lit
+            v = (still[c] * (1 - f) + moving[c] * f) * lit
             vv = np.uint8(min(255.0, v))
             hi = np.uint8(min(255.0, v * 1.25))
             for q in range(s):
@@ -154,40 +137,28 @@ def draw(img, P, order, pal, rnd, sx, sy, unit, x0, y0, flash):
                     img[Y + q, X + r, c] = hi if q == 0 and r == 0 else vv
 
 
-def plate():
-    """Dark brushed steel, with a table around it."""
-    r = np.random.default_rng(8)
-    brush = gaussian_filter(r.standard_normal((H, W)), (.7, 60), mode="wrap")
-    brush /= brush.std()
-    yy, xx = np.mgrid[0:H, 0:W]
-    img = np.empty((H, W, 3), np.float32)
-    img[:] = (20, 16, 26)
-    img += (GRIT * 1.6)[..., None]
-    x1, y1 = X0 + 2 * UNIT, Y0 + 3 * UNIT
-    on = (xx >= X0 - 8) & (xx < x1 + 8) & (yy >= Y0 - 8) & (yy < y1 + 8)
-    sh = gaussian_filter(on.astype(np.float32), 26)
-    img *= (1 - .7 * np.roll(sh, (18, 14), (0, 1)))[..., None]
-    sheen = 1 + .55 * np.exp(-(((xx * .8 + yy * .45) - 760) / 260.) ** 2)
-    metal = (44 + 5 * brush) * sheen
-    img[on] = (metal[..., None] * np.array([.92, .98, 1.18]))[on]
-    edge = on & ~((xx >= X0 - 4) & (xx < x1 + 4) & (yy >= Y0 - 4) & (yy < y1 + 4))
-    img[edge] = (132, 140, 160)
-    return np.clip(img, 0, 255).astype(np.uint8)
+def frame():
+    """Empty black with four hairline corners where the plate ends."""
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = BLACK
+    x0, y0, x1, y1 = int(X0) - 14, int(Y0) - 14, int(X0 + 2 * UNIT) + 14, int(Y0 + NY * UNIT) + 14
+    for x, dx in ((x0, 1), (x1, -1)):
+        for y, dy in ((y0, 1), (y1, -1)):
+            cv2.line(img, (x, y), (x + 34 * dx, y), (112, 90, 52), 2)
+            cv2.line(img, (x, y), (x, y + 34 * dy), (112, 90, 52), 2)
+    return img
 
 
 def video(path, stills=None):
     w = None if stills else Writer(path)
-    base = plate()
+    base = frame()
     r = np.random.default_rng(1)
     P = np.zeros((GRAINS, 3), np.float64)
-    P[:, 0], P[:, 1] = r.random(GRAINS) * 2, r.random(GRAINS) * 3
+    P[:, 0], P[:, 1] = r.random(GRAINS) * 2, r.random(GRAINS) * NY
     V = np.zeros_like(P)
     thr = .02 + .13 * r.random(GRAINS) ** 1.3
     rnd = r.random(GRAINS).astype(np.float32)
     order = np.arange(GRAINS)
-    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
-    px, py = (xs - X0) / UNIT, (ys - Y0) / UNIT
-    inside = (px >= 0) & (px < 2) & (py >= 0) & (py < 3)
     per = int(round(HOLD * FPS))
     # Two silent figures first, so the opening frame matches the closing one.
     for fr in range(-2 * per, len(MODES) * per):
@@ -195,23 +166,21 @@ def video(path, stills=None):
         a, b, sg = MODES[i]
         t = j / FPS
         if j == 0:
-            kick(P, V, a, b, sg, 1500)
-            u = (np.cos(a * np.pi * px) * np.cos(b * np.pi * py) + sg * np.cos(b * np.pi * px) * np.cos(a * np.pi * py)) * inside
+            kick(P, V, a, b, sg, 950)
         if j == per // 2:
-            kick(P, V, a, b, sg, 760)
+            kick(P, V, a, b, sg, 560)
         if j in (3 * per // 8, 3 * per // 4):
             kick(P, V, a, b, sg, 430)
         step(P, V, a, b, sg, t, thr, 1 / FPS, UNIT)
         if fr < 0 or (stills is not None and fr not in stills):
             continue
-        glow = .9 * np.exp(-t / .22) * np.cos(2 * np.pi * 7 * t)
-        img = np.clip(base * (1 + glow * u[..., None]), 0, 255).astype(np.uint8) if abs(glow) > .01 else base.copy()
-        d = np.sqrt(gaussian_filter(heap(P, (int(3 * UNIT / 4), int(2 * UNIT / 4)), UNIT), 1.3))
+        img = base.copy()
+        d = np.sqrt(gaussian_filter(heap(P, (int(NY * UNIT / 4), int(2 * UNIT / 4)), UNIT), 1.3))
         sy, sx = np.gradient(d)
-        k = min(1, t / .25)
-        pal = PALS[i // 2 % 4] * k + PALS[((i - 1) % len(MODES)) // 2 % 4] * (1 - k)
-        draw(img, P, order, pal, rnd, sx * .55, sy * .55, UNIT, X0, Y0, 1 + .25 * np.exp(-t / .12))
-        shot = caption(img, CAPTION, fr / FPS, (255, 250, 238), y=112)
+        draw(img, P, order, np.array(IVORY, float), np.array(GOLD, float) * 1.05, rnd, sx * .6, sy * .6, UNIT, X0, Y0)
+        n = pitch(a, b)
+        name = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")[n % 12] + str(n // 12 - 1)
+        shot = hud(img, "What does a note", "look like?", "NOTE", name, fr / FPS / DUR)
         if stills is not None:
             yield fr, shot
         else:

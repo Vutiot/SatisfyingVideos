@@ -5,19 +5,16 @@ Every thread is a string: the longer it is, the lower it sounds. At the end k
 glides back to 1, where every thread joins a point to itself and vanishes, so
 the loop restarts from an empty circle.
 """
-import colorsys
-
 import numpy as np
 
 from shorts.common import synth as S
-from shorts.common.caption import caption
+from shorts.common.hud import GOLD, IVORY, hud
 from shorts.common.video import FPS, H, W, Writer, mux, out_dir
-from shorts.painted.brush import daub, finish, stroke, wash
+from shorts.painted.brush import daub, finish, night, stroke
 
 NAME = "times_table_heart"
 N, BAR = 64, 2.0
-CX, CY, R = W / 2, 830, 478
-CAPTION = "Join every n to 2n"
+CX, CY, R = W / 2, 850, 440
 # (start bar, bars, kind, k from, k to)
 PLAN = [(0, 4, "build", 2, 2), (4, 1, "morph", 2, 3), (5, 1, "strum", 3, 3), (6, 1, "morph", 3, 4),
         (7, 1, "strum", 4, 4), (8, 1, "morph", 4, 5), (9, 1, "strum", 5, 5), (10, 1, "morph", 5, 7),
@@ -70,12 +67,9 @@ def audio(path):
     for b in range(14):
         c = CHORDS[b % 4]
         m.add(S.pad([x + 12 for x in c[1:4]], BAR), b * BAR, .42, 0, .5)
-        for q in range(4):
+        for q in (0, 2):
             tt = (b + q / 4) * BAR
-            if b >= 2:
-                m.add(S.kick() if q % 2 == 0 else S.snap(), tt, .7 if q % 2 == 0 else .5, 0, .08)
-            m.add(S.bass(c[0] if q != 3 else c[1], .45), tt, .7 if b else .4, 0, .03)
-            m.add(S.shaker(), tt + BAR / 8, .5, .3, .1)
+            m.add(S.bass(c[0] if q != 3 else c[1], .45), tt, .5, 0, .05)
     for s, n, kind, k0, k1 in PLAN:
         if kind in ("morph", "home"):
             # The sliding threads are heard as a sweep that lands on the next bar.
@@ -86,13 +80,8 @@ def audio(path):
             x = sum(np.sin(2 * np.pi * np.cumsum(f * r) / S.SR) / r for r in (1, 1.5, 2)) * np.sin(np.pi * t / d) ** 1.5
             m.add(S._fade(x, .02, .05), s * BAR, .16, 0, .5)
             m.add(S.hiss(d, 900, 6000) * np.linspace(0, 1, int(d * S.SR)) ** 2, s * BAR, .7, 0, .3)
-            m.add(S.thud(55), (s + n) * BAR, .8, 0, .15)
+            m.add(S.thud(55), (s + n) * BAR, .45, 0, .3)
     m.write(path)
-
-
-def ink(n):
-    r, g, b = colorsys.hsv_to_rgb((n / N * .85 + .93) % 1, .72, 1.0)
-    return 255 * r, 255 * g, 255 * b
 
 
 def turn(t):
@@ -107,10 +96,11 @@ def point(n, rot):
 
 def video(path, stills=None):
     w = None if stills else Writer(path)
-    paper = wash((27, 24, 46), seed=3)
+    paper = night()
     ev = events()
-    inks = [ink(n) for n in range(N)]
     q = np.linspace(0, 1, 15)
+    ring = np.linspace(0, 2 * np.pi, 121)
+    ivory, gold = np.asarray(IVORY, float), np.asarray(GOLD, float)
     for fr in range(int(round(DUR * FPS))):
         if stills is not None and fr not in stills:
             continue
@@ -118,16 +108,17 @@ def video(path, stills=None):
         kind, x, k = state(t)
         img, hgt = paper[0].copy(), paper[1].copy()
         boil = (fr // 5) % 7
-        hit = np.zeros(N)
-        ago = np.full(N, 99.0)
+        hit, ago = np.zeros(N), np.full(N, 99.0)
         for te, n, _k, v in ev:
             if 0 <= t - te < 2.5:
                 ago[n] = min(ago[n], t - te)
-                hit[n] = max(hit[n], v * np.exp(-(t - te) / .3))
+                hit[n] = max(hit[n], v * np.exp(-(t - te) / .35))
         shown = min(N, int(t / (4 * BAR / N) + 1e-6) + 1) if kind == "build" else N
         swing = np.sin(np.pi * x) if kind in ("morph", "home") else 0
         rot = turn(t)
-        for n in range(shown):
+        stroke(img, hgt, np.stack([CX + R * np.cos(ring), CY + R * np.sin(ring)], 1), 2.6, gold * .72, boil * 37, 12, boil)
+        # Quiet threads first, the ones that are sounding on top in gold.
+        for n in sorted(range(shown), key=lambda n: hit[n]):
             a, b = point(n, rot), point(n * k, rot)
             d = b - a
             L = np.hypot(*d)
@@ -135,21 +126,19 @@ def video(path, stills=None):
                 continue
             grow = min(1, ago[n] / .10) if kind == "build" else 1
             nrm = np.array([-d[1], d[0]]) / L
-            wob = 15 * hit[n] * np.cos(2 * np.pi * 11 * ago[n]) * np.sin(np.pi * q) + 26 * swing * np.sin(np.pi * q) * np.sin(n * .7 + 9 * x)
+            wob = 13 * hit[n] * np.cos(2 * np.pi * 11 * ago[n]) * np.sin(np.pi * q) + 20 * swing * np.sin(np.pi * q) * np.sin(n * .7 + 9 * x)
             pts = a + d * (q * grow)[:, None] + nrm * wob[:, None]
-            c = np.asarray(inks[n]) * (.80 + .2 * hit[n]) + 70 * hit[n]
-            stroke(img, hgt, pts, 5.2 + 4.5 * hit[n], c, n * 71 + boil * 13, 26, n + boil)
+            g = min(1, 1.3 * hit[n])
+            stroke(img, hgt, pts, 2.9 + 3.0 * g, ivory * .82 * (1 - g) + gold * 1.05 * g, n * 71 + boil * 13, 14 + 16 * g, n + boil)
         for n in range(N):
-            p = point(n, rot)
-            daub(img, hgt, *p, 11 + 12 * hit[n], inks[n] if n < shown else (120, 112, 140), n, 90, (n + boil) % 9)
+            if n < shown and hit[n] > .05:
+                daub(img, hgt, *point(n, rot), 3 + 8 * hit[n], gold, n, 90, (n + boil) % 9)
         if kind in ("build", "strum"):
-            n = x * N
-            lead = point(n, rot)
-            daub(img, hgt, *lead, 27, (255, 248, 230), 2 * n, 90, boil)
-        beat = np.exp(-(t % (BAR / 2)) / .08)
-        shot = finish(img, hgt, fr, 1 + .04 * beat)
-        shot = caption(shot, f"\u00d7 {k:.0f}" if abs(k - round(k)) < .02 else f"\u00d7 {k:.1f}", 9, (255, 190, 84), 0, 99, y=1440)
-        shot = caption(shot, CAPTION, t, (255, 246, 226))
+            daub(img, hgt, *point(x * N, rot), 15, ivory, 2 * x * N, 95, boil)
+        shot = finish(img, hgt, fr)
+        whole = abs(k - round(k)) < .02
+        hud(shot, "Every times table", "has a shape", "THREADS" if kind == "build" else "MULTIPLY BY",
+            f"{shown} / {N}" if kind == "build" else (f"{k:.0f}" if whole else f"{k:.1f}"), t / DUR)
         if stills is not None:
             yield fr, shot
         else:

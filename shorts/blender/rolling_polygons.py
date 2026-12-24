@@ -1,7 +1,7 @@
 """Rolling polygons: sides = beats.
 
-Five prisms with the same perimeter tumble on moving xylophones. One full turn
-lasts one bar, so an n-sided shape lands n times per bar and all five land
+Four prisms with the same perimeter tumble along thin wires. One full turn
+lasts one bar, so an n-sided shape lands n times per bar and all four land
 together on the downbeat. The tumble is the real pivot motion of a solid prism:
 it slows over its corner and slams down.
 
@@ -20,11 +20,10 @@ NAME = "rolling_polygons"
 BAR, BARS = 2.4, 12
 DUR = BAR * BARS
 P = 3.9                                    # shared perimeter
-LANES = [3, 4, 5, 6, 8]                    # bottom to top
-ENTER = [0, 1, 2, 3, 4]                    # bar in which each shape lands
+LANES = [3, 4, 5, 6]                       # bottom to top
+ENTER = [0, 1, 2, 3]                    # bar in which each shape lands
 EXIT = 11                                  # bar in which all but the triangle leave
-RISE = 1.72
-CAPTION = "Sides = beats"
+RISE = 1.66
 KEEP = [-.2, .25, .501, .647, .798]        # share of spin a solid prism keeps at each landing
 CHORDS = [(45, [57, 60, 64, 69, 76]), (41, [53, 60, 65, 69, 77]), (48, [55, 60, 64, 67, 76]), (43, [55, 62, 67, 71, 74])]
 
@@ -44,6 +43,12 @@ def events():
             if i == 0 or ENTER[i] <= b <= EXIT:
                 ev.append((t, i, k, 1 - max(0, KEEP[i]) ** 2))
     return sorted(ev)
+
+
+def labels(t):
+    """Title, label, number and progress for the overlay."""
+    on = [str(n) for i, n in enumerate(LANES) if active(i, t)]
+    return "One side,", "one beat", "BEATS PER BAR", "  ·  ".join(on), t / DUR
 
 
 def _profile(n):
@@ -96,22 +101,16 @@ def audio(path):
             n = ch[(i + j) % 5] + (12 if i == 4 else 0)
         acc = 1.15 if j == 0 else .85
         m.add(voices[i](n), t, gain[i] * acc, (-.25, .25, -.5, .5, 0)[i], .35)
-        m.add(S.thud([62, 84, 118, 160, 230][i], .5 + e * .6), t, (.95 * e + .1) * [1, .7, .42, .28, .16][i] * acc, 0, .1)
+        m.add(S.thud([62, 84, 118, 160, 230][i], .5 + e * .6), t, (.6 * e + .05) * [1, .7, .42, .28, .16][i] * acc, 0, .1)
     for b in range(BARS):
         root, ch = CHORDS[b % 4]
         t = b * BAR
         m.add(S.pad(ch[:3], BAR), t, .32 + .025 * b, 0, .5)
         m.add(S.bass(root, 1.1), t, .8, 0, .03)
         m.add(S.bass(root + 7, .5), t + BAR * 2 / 3, .5, 0, .03)
-        if b in ENTER[1:]:
-            m.add(S.snap(), t, .7, 0, .3)
-            m.add(S.hiss(.5, 800, 6000) * np.linspace(0, 1, int(.5 * S.SR)) ** 2, t - .5, .9, 0, .3)
-        if b >= 4 and b != EXIT:
-            for j in range(12):
-                m.add(S.shaker(), t + j * BAR / 12, .45 if j % 3 else .7, .35, .1)
     for n in (57, 64, 69, 72, 76, 81):
         m.add(S.bell(n), EXIT * BAR, .4, 0, .7)
-    m.add(S.thud(44, 1.8), EXIT * BAR, 1.2, 0, .3)
+    m.add(S.thud(44, 1.8), EXIT * BAR, .8, 0, .4)
     m.write(path)
 
 
@@ -120,16 +119,13 @@ def build():
     from shorts.blender import stage as B
     s = B.reset()
     c = B.srgb
-    mats = [B.clay("clay", c(226, 70, 44)), B.wood("wood", c(246, 168, 48)), B.wool("wool", c(24, 168, 150)),
-            B.glaze("glaze", c(38, 92, 220)), B.hammered("brass", c(255, 176, 70))]
-    inner = [B.clay("clay2", c(255, 190, 120)), B.wood("wood2", c(120, 44, 24)), B.wool("wool2", c(255, 214, 110)),
-             B.glaze("glaze2", c(255, 236, 206), (.02, .05, .2, 1)), B.hammered("rose", c(214, 74, 96), 9)]
-    keys = [B.wood("k0", c(150, 44, 34)), B.wood("k1", c(206, 120, 40)), B.wood("k2", c(26, 124, 116)),
-            B.wood("k3", c(44, 72, 170)), B.wood("k4", c(150, 60, 130))]
-    rail = B.wood("rail", c(74, 40, 30))
-    wall = B.plaster("wall", c(92, 62, 136))
-    B.mesh("wall", [(-9, 2.1, -4), (9, 2.1, -4), (9, 2.1, 14), (-9, 2.1, 14)], [(0, 1, 2, 3)], wall)
-    shapes, belts, kobj, crumbs = [], [], [], []
+    ivory = c(236, 226, 206)
+    mats = [B.clay("clay", ivory), B.wood("wood", c(226, 200, 160)), B.wool("wool", ivory), B.glaze("glaze", c(240, 234, 220), (.10, .06, .03, 1))]
+    gold = B.hammered("gold", c(255, 184, 82), 9)
+    inner = [gold] * 4
+    wire_m = B.hammered("wire", c(255, 190, 96), 3)
+    bpy.context.scene.world.node_tree.nodes["Background"].inputs[0].default_value = (.0016, .0024, .0036, 1)
+    shapes, belts, kobj, crumbs, wires = [], [], [], [], []
     D = .95
     rng = np.random.default_rng(5)
     for i, n in enumerate(LANES):
@@ -159,25 +155,26 @@ def build():
         shapes.append(o)
         belt = B.empty(f"belt{i}")
         belts.append(belt)
-        me = B.box_mesh(f"key{i}", side * .93, D + .34, .16)
+        # One bead on the wire for every side that lands.
+        me = B.ball_mesh(f"bead{i}", .042, 16)
         ks = {}
-        for k in range(-int(4.5 / side) - 2, int((BARS * P + 4.5) / side) + 3):
-            ks[k] = B.place(me, f"key{i}_{k}", keys[i], False, .022, k % n + 10 * i, belt)
-            ks[k].location = ((k - .5) * side, 0, z)
+        for k in range(-int(6 / side) - 2, int((BARS * P + 6) / side) + 3):
+            ks[k] = B.place(me, f"bead{i}_{k}", gold, True, 0, k % n + 10 * i, belt)
+            ks[k].location = (k * side, 0, z - .03)
         kobj.append(ks)
-        for y in (-D / 2 - .02, D / 2 + .02):
-            r = B.place(B.box_mesh("rail", 14, .12, .13), "rail", rail, False, .02, i)
-            r.location = (0, y, z - .23)
+        w = B.place(B.rod_mesh(f"wire{i}", .014, 24, 12), f"wire{i}", wire_m, True, 0, i)
+        w.rotation_euler = (0, math.pi / 2, 0)
+        w.location = (-12, 0, z - .03)
+        wires.append(w)
         pool = []
-        for q in range([16, 14, 10, 0, 0][i]):
-            b = B.place(B.ball_mesh(f"c{i}{q}", float(rng.uniform(.012, .034)), 8), f"crumb{i}_{q}", mats[i], index=q)
+        for q in range([12, 10, 8, 0][i]):
+            b = B.place(B.ball_mesh(f"c{i}{q}", float(rng.uniform(.010, .024)), 8), f"crumb{i}_{q}", gold, index=q)
             pool.append((b, rng.uniform(-1, 1), rng.uniform(.35, 1), rng.uniform(-1, .3), rng.uniform(-.5, .5)))
         crumbs.append(pool)
 
-    B.area((-4.5, -6.5, 10.5), (0, 0, 4), 2.8, 1500, (1, .90, .76))
-    B.area((6, -6, 3), (0, 0, 2.5), 4.5, 620, (.56, .70, 1))
-    B.area((-2, -10, 0.5), (0, 0, 2.2), 5, 620, (1, .72, .62))
-    B.area((3.5, 1.6, 9.5), (0, 0, 4), 2.0, 420, (1, .5, .72))
+    B.area((-6, -7, 11), (0, 0, 3), 2.2, 2600, (1, .93, .82))
+    B.area((7, 3, 6), (0, 0, 3), 3, 1200, (1, .80, .55))
+    B.area((3, -12, 0), (0, 0, 3), 5, 160, (.7, .82, 1))
     cam = B.camera(72)
     ev = events()
 
@@ -187,8 +184,7 @@ def build():
                     for te, i, k, e in ev if i < 2 and 0 <= t - te < .5)
         push = math.sin(math.pi * min(1, max(0, (t - 14.4) / 14.4))) ** 2
         sway = math.sin(2 * math.pi * t / DUR)
-        B.aim(cam, (.9 * sway, -20.6 + 1.1 * push, 6.3 + .35 * math.cos(2 * math.pi * t / DUR)), (0, 0, 4.05 + bump_),
-              .012 * sway)
+        B.aim(cam, (.9 * sway, -27.6 + 1.0 * push, 5.2 + .3 * math.cos(2 * math.pi * t / DUR)), (0, 0, 2.38 + .5 * bump_), .008 * sway)
         out += [(cam, "location", tuple(cam.location)), (cam, "rotation_euler", tuple(cam.rotation_euler))]
         v = P / BAR
         for i, n in enumerate(LANES):
@@ -205,8 +201,9 @@ def build():
                 te = kk * T
                 struck = (i == 0 or (ENTER[i] * BAR - 1e-6 <= te <= EXIT * BAR + 1e-6))
                 d = dip(t - te) * amp if struck else 0
-                out.append((kobj[i][kk], "location", ((kk - .5) * side, 0, z + d)))
-            sink = dip(tau) * amp
+                out.append((kobj[i][kk], "location", (kk * side, 0, z - .03 + d)))
+            sink = dip(tau) * amp if on else 0
+            out.append((wires[i], "location", (-12, 0, z - .03 + sink)))
             if on:
                 loc = (x - v * t, 0, z + h + sink)
                 ang = (0, -rot, 0)

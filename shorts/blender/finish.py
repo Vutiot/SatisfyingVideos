@@ -1,4 +1,4 @@
-"""Add the caption and the soundtrack to a rendered Blender video.
+"""Add the title, counter and soundtrack to a rendered Blender video.
 
   python -m shorts.blender.finish rolling_polygons picture_raw.mp4
 """
@@ -8,7 +8,7 @@ import sys
 
 import numpy as np
 
-from shorts.common.caption import caption
+from shorts.common.hud import hud
 from shorts.common.video import FPS, H, W, Writer, mux, out_dir
 
 
@@ -21,7 +21,7 @@ def main(name, raw):
     w = Writer(d / "picture.mp4")
     n = 0
     while len(b := p.stdout.read(W * H * 3)) == W * H * 3:
-        w.write(caption(np.frombuffer(b, np.uint8).reshape(H, W, 3).copy(), mod.CAPTION, n / FPS, (255, 248, 232)))
+        w.write(hud(np.frombuffer(b, np.uint8).reshape(H, W, 3).copy(), *mod.labels(n / FPS)))
         n += 1
     w.close()
     if n != round(mod.DUR * FPS):

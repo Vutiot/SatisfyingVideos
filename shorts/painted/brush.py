@@ -130,6 +130,13 @@ def wash(col, load=85, step=92, seed=0):
     return img, hgt
 
 
+def night(col=(6, 9, 13)):
+    """Bare black paper: only its tooth shows."""
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = col
+    return img, np.full((H, W), 90, np.uint8)
+
+
 def _boil_fields(n=5):
     r = np.random.default_rng(5)
     out = []
