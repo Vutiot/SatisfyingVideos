@@ -15,7 +15,7 @@ if not names or missing:
 bpy.ops.wm.read_factory_settings(use_empty=True)
 s = bpy.context.scene
 ed = s.sequence_editor_create()
-strips = getattr(ed, "strips", None) or ed.sequences
+strips = ed.strips if hasattr(ed, "strips") else ed.sequences
 st = strips.new_image("f", os.path.join(src, names[0]), 1, 1)
 for n in names[1:]:
     st.elements.append(n)
