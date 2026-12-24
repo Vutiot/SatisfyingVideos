@@ -8,6 +8,8 @@ In every video one set of equations decides both what moves and which note sound
 | Blender | `rolling_polygons`, `chaos_to_sync`, `equal_time_ramps` |
 | Painted (dry gouache) | `interval_flowers`, `times_table_heart`, `pendulum_wave` |
 | Sand | `singing_sand`, `zen_garden`, `bell_curve` |
+| Chalk, percolation | `moving_dots`, `first_passage`, `invasion`, `threshold`, `falling_water` |
+| Chalk, fractals | `julia`, `one_turn`, `dust_tree`, `dragon_fold`, `endless_circles` |
 
 ## Make a video
 
