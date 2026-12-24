@@ -10,6 +10,7 @@ In every video one set of equations decides both what moves and which note sound
 | Sand | `singing_sand`, `zen_garden`, `bell_curve` |
 | Chalk, percolation | `moving_dots`, `first_passage`, `invasion`, `threshold`, `falling_water` |
 | Chalk, fractals | `julia`, `one_turn`, `dust_tree`, `dragon_fold`, `endless_circles` |
+| Chalk, bouncing balls | `melody_drop`, `bounce_wave`, `ring_escape`, `butterfly_balls`, `elastic_star` |
 
 ## Make a video
 
