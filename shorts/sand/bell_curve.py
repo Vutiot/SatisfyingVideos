@@ -23,7 +23,9 @@ PER_ROW = 6
 RELEASE = 20.0                  # seconds of pouring
 DRAIN = 25.0
 NCOL = 13
-WAVE = DUR - ROWS * STEP
+SWEEP = 22.0                              # the gold curve starts to draw
+RISE = .1875                              # pace of the closing wave of pegs
+WAVE = DUR - ROWS * RISE
 PENTA = [45, 48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72, 76]
 CHORDS = [(45, [57, 60, 64]), (41, [57, 60, 65]), (48, [55, 60, 64]), (43, [55, 59, 62])]
 
@@ -96,8 +98,8 @@ def positions(t):
     x0 = CX + (FATE[fall] - ROWS / 2) * DX + JIT[fall, 0] * 5
     x[fall] = x0 + (SX[fall] - x0) * p
     y[fall] = yy
-    if 22.9 <= t < DRAIN:                   # the piles hop as the curve passes, then all together
-        for t0, amp in ((22.95 + .1 * FATE, 9), (24.25, 16)):
+    if SWEEP <= t < DRAIN:                   # the piles hop as the curve passes, then all together
+        for t0, amp in ((SWEEP + .05 + .16 * FATE, 9), (24.25, 16)):
             q = t - t0
             hop = amp * np.sin(np.clip(q / .24, 0, 1) * np.pi)
             y = y - hop * (.35 + .65 * (SLOT // PER_ROW) / 35)
@@ -142,7 +144,7 @@ def audio(path):
             m.add(S.bass(root + 7, .8), t + 1.25, .3, 0, .05)
     # The curve lights up, then the floor opens.
     for i, n in enumerate([57, 60, 64, 67, 69, 72, 76, 72, 69, 67, 64, 60, 57]):
-        m.add(S.bell(n + 12), 22.9 + i * .1, .4, i / 6 - 1, .6)
+        m.add(S.bell(n + 12), SWEEP + .05 + i * .16, .4, i / 6 - 1, .6)
     for n in (57, 64, 69, 72, 76):
         m.add(S.bell(n), 24.25, .4, 0, .7)
     m.add(S.thud(50), 24.25, 1, 0, .3)
@@ -153,7 +155,7 @@ def audio(path):
         m.add(S.kalimba(81 - [0, 2, 5, 7, 9][i % 5] - 12 * (i // 5)), DRAIN + .1 * i, .4, .5 * (-1) ** i, .5)
     # The pegs light up from the bottom row to the top and hand over to the first grain.
     for i in range(ROWS):
-        m.add(S.kalimba(PENTA[i] + 12), WAVE + i * STEP, .3 + .02 * i, i / 6 - 1, .5)
+        m.add(S.kalimba(PENTA[i] + 12), WAVE + i * RISE, .3 + .02 * i, i / 6 - 1, .5)
     m.write(path)
 
 
@@ -209,7 +211,7 @@ def video(path, stills=None):
                 key = (rr, COL[a, rr] * 2 - rr)
                 lit[key] = max(lit.get(key, 0), np.exp(-(s - int(s) + back) / 1.1))
         for r_ in range(ROWS):
-            up = t - WAVE - (ROWS - 1 - r_) * STEP
+            up = t - WAVE - (ROWS - 1 - r_) * RISE
             for c in range(r_ + 1):
                 side = c * 2 - r_
                 e = max(lit.get((r_, side), 0), np.exp(-up / .22) if up >= 0 else 0)
@@ -223,8 +225,8 @@ def video(path, stills=None):
         if t >= DRAIN:
             heat = np.maximum(heat, min(1, (t - DRAIN) / .3))
         blobs(img, x[ok], y[ok], heat[ok], RND[ok], ivory, gold, R)
-        if 22.9 <= t < DRAIN + .3:
-            cx = np.linspace(CX - 6.4 * DX, CX - 6.4 * DX + 12.8 * DX * min(1, (t - 22.9) / 1.3), 160)
+        if SWEEP <= t < DRAIN + .3:
+            cx = np.linspace(CX - 6.4 * DX, CX - 6.4 * DX + 12.8 * DX * min(1, (t - SWEEP) / 2.1), 160)
             pts = (np.stack([cx, curve_y(cx)], 1) * 8).astype(np.int32)
             pulse = np.exp(-(t - 24.25) / .2) if t >= 24.25 else 0
             over = img.copy()

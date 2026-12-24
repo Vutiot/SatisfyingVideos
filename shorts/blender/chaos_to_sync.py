@@ -1,8 +1,8 @@
-"""Chaos to sync: twelve metronomes on one hanging board fall into step.
+"""Chaos to sync: twelve pendulums on one hanging frame fall into step.
 
-Each metronome pushes the board a little and the board pushes back on all of
+Each pendulum pushes the frame a little and the frame pushes back on all of
 them (the Kuramoto model of coupled oscillators). Every tick has its own note,
-so scattered notes gather into one chord. A knock on the board scatters them
+so scattered notes gather into one chord. A knock on the frame scatters them
 again, back to exactly where the video began.
 """
 import math
@@ -18,7 +18,6 @@ DUR = 32.0
 F = 1.0                 # swings per second once locked: 2 ticks per second = 120 bpm
 N = 12
 KNOCK = 28.0
-CAPTION = "12 metronomes. Nobody conducts."
 CHORDS = [(45, [57, 60, 64]), (41, [57, 60, 65]), (48, [55, 60, 64]), (43, [55, 59, 62])]
 RATE = 960              # integration steps per second
 
@@ -72,6 +71,11 @@ def order(t):
     return abs(np.exp(1j * phase(t)).mean())
 
 
+def labels(t):
+    """Title, label, number and progress for the overlay."""
+    return "Nobody conducts.", "They still agree.", "IN STEP", f"{100 * order(t):.0f} %", t / DUR
+
+
 def events():
     """(time, metronome, side): each pass through the middle ticks."""
     n = int(DUR * RATE)
@@ -105,104 +109,68 @@ def audio(path):
         if 3 <= b < 14:
             mx.add(S.bass(root, 1.2), t, .55 + .2 * locked, 0, .03)
         if locked:
-            for j in range(8):
-                tt = t + j * .25
-                if j % 4 == 0:
-                    mx.add(S.kick(), tt, .95, 0, .05)
-                if j % 4 == 2 and b >= 9:
-                    mx.add(S.snap(), tt, .5, 0, .15)
-                mx.add(S.shaker(), tt, .5 if j % 2 else .3, .3, .1)
+            for j in range(4):
+                mx.add(S.thud(58, 1.2), t + j * .5, .45 if j % 2 == 0 else .25, 0, .2)
                 if b >= 9:
-                    mx.add(S.pluck(ch[(j * 2) % 3] + 24, .5), tt, .3, .5 * (-1) ** j, .5)
-                if j in (3, 6):
-                    mx.add(S.bass(root, .4), tt, .6, 0, .03)
-    mx.add(S.thud(46, 2.2), KNOCK, 2.0, 0, .5)
-    mx.add(S.snap(), KNOCK, 1.0, 0, .5)
+                    mx.add(S.pluck(ch[(j * 2) % 3] + 24, .5), t + j * .5 + .25, .28, .5 * (-1) ** j, .5)
+    mx.add(S.thud(46, 2.2), KNOCK, 1.6, 0, .5)
     mx.write(path)
 
 
 def build():
-    import bpy
     from shorts.blender import stage as B
     B.reset()
     c = B.srgb
-    makers = [B.clay, B.wood, B.wool, B.glaze]
-    hues = [(238, 74, 60), (248, 152, 40), (250, 206, 74), (112, 196, 88), (28, 176, 156), (44, 168, 226),
-            (62, 98, 226), (124, 82, 214), (196, 74, 190), (240, 88, 140), (232, 116, 84), (90, 200, 190)]
-    brass = B.hammered("brass", c(255, 190, 90))
-    cream = B.clay("cream", c(250, 232, 200))
-    board_m = B.wood("board", c(172, 104, 58))
-    rope_m = B.wool("rope", c(226, 196, 150))
-    wall = B.plaster("floor", c(40, 74, 104))
-    B.mesh("floor", [(-14, -14, -3.2), (14, -14, -3.2), (14, 20, -3.2), (-14, 20, -3.2)], [(0, 1, 2, 3)], wall)
+    ivory = c(236, 226, 206)
+    skins = [B.clay("clay", ivory), B.wood("wood", c(226, 200, 160)), B.wool("wool", ivory), B.glaze("glaze", c(240, 234, 220), (.10, .06, .03, 1))]
+    gold, wire = B.hammered("gold", c(255, 184, 82), 9), B.hammered("wire", c(255, 190, 96), 3)
     root = B.empty("root")
-    CW, CD = 1.62, 1.95
-    b = B.place(B.box_mesh("board", 5.15, 8.1, .3), "board", board_m, False, .07, 3, root)
-    b.location = (0, 0, 0)
-    for x in (-2.38, 2.38):
-        for y in (-3.85, 3.85):
-            r = B.place(B.rod_mesh("rope", .055, 12), "rope", rope_m, True, 0, 1, root)
-            r.location = (x, y, -.05)
-            k = B.place(B.ball_mesh("knot", .13, 20), "knot", rope_m, index=2, parent=root)
-            k.location = (x, y, .06)
-    rods, bases, tips = [], [], []
-    HT = 1.12
+    CW, RISE, L = 1.95, 1.66, 1.02
+    # One frame of thin wire: four rails carried by two hangers.
+    for q in range(4):
+        w = B.place(B.rod_mesh(f"rail{q}", .014, 5.6, 12), f"rail{q}", wire, True, 0, q, root)
+        w.rotation_euler, w.location = (0, math.pi / 2, 0), (-2.8, 0, q * RISE)
+    for x in (-2.8, 2.8):
+        w = B.place(B.rod_mesh("hanger", .014, 3 * RISE, 12), "hanger", wire, True, 0, 5, root)
+        w.location = (x, 0, 0)
+    pivots, balls, beads, home = [], [], [], []
     for m in range(N):
-        x, y = (m % 3 - 1) * CW, (1.5 - m // 3) * CD
-        mat = makers[(m + m // 3) % 4](f"m{m}", c(*hues[m]))
-        w0, w1, d0, d1 = .52, .27, .40, .22
-        v = [(-w0, -d0, 0), (w0, -d0, 0), (w0, d0, 0), (-w0, d0, 0), (-w1, -d1, HT), (w1, -d1, HT), (w1, d1, HT), (-w1, d1, HT)]
-        f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-        base = B.mesh(f"base{m}", v, f, mat, False, .06, m, root)
-        base.location = (x, y, .0)
-        face = B.mesh(f"face{m}", [(-.36, 0, .16), (.36, 0, .16), (.20, 0, .98), (-.20, 0, .98)], [(0, 1, 2, 3)], cream, False, 0, m, base)
-        sol = face.modifiers.new("s", "SOLIDIFY")
-        sol.thickness = .05
-        face.rotation_euler = (-math.atan2(d0 - d1, HT), 0, 0)
-        face.location = (0, -d0 - .015, 0)
-        piv = B.empty(f"piv{m}", base)
-        piv.location = (0, -d0 - .10, .22)
-        rod = B.place(B.rod_mesh(f"rod{m}", .026, 1.52, 16), f"rod{m}", brass, True, 0, m, piv)
-        wt = B.place(B.box_mesh(f"w{m}", .27, .12, .24), f"w{m}", brass, False, .03, m, piv)
-        wt.location = (0, 0, .92)
-        tip = B.place(B.ball_mesh(f"tip{m}", .135, 32), f"tip{m}", mat, index=m, parent=piv)
-        tip.location = (0, 0, 1.55)
-        rods.append(piv)
-        bases.append(base)
-        tips.append(tip)
-    B.area((-5, -6, 9), (0, 0, 0), 2.6, 1500, (1, .9, .76))
-    B.area((6, -3, 6), (0, 0, 0), 4, 620, (.6, .74, 1))
-    B.area((0, 8, 6), (0, 0, .5), 4, 700, (1, .62, .76))
-    cam = B.camera(60)
-    home = [(m % 3 - 1) * CW for m in range(N)]
-    rngk = np.random.default_rng(3).normal(0, 1, N)
+        at = ((m % 3 - 1) * CW, 0, (3 - m // 3) * RISE)
+        piv = B.empty(f"piv{m}", root)
+        piv.location = at
+        B.place(B.rod_mesh(f"rod{m}", .013, L, 12), f"rod{m}", wire, True, 0, m, piv)
+        ball = B.place(B.ball_mesh(f"ball{m}", .235, 48), f"ball{m}", skins[(m + m // 3) % 4], index=m, parent=piv)
+        ball.location = (0, 0, L)
+        bead = B.place(B.ball_mesh(f"bead{m}", .075, 24), f"bead{m}", gold, index=m, parent=root)
+        bead.location = at
+        pivots.append(piv)
+        balls.append(ball)
+        beads.append(bead)
+        home.append(at)
+    B.night()
+    cam = B.camera(72)
 
     def pose(t):
         out = []
         ph = phase(t)
-        z = np.exp(1j * ph).mean()
-        o = abs(z)
-        # Reaction of the board: it moves against the summed swing.
+        mean = float(np.sin(ph).mean())
         k = (t % DUR) - KNOCK
         jolt = math.exp(-k / .5) * math.sin(k * 17) if 0 <= k < 4 else 0
-        # Fades out before the loop point, so the board is where it started.
-        sx = -.34 * float(np.sin(ph).mean()) * (o ** .5) + .10 * jolt
-        out.append((root, "location", (sx, .05 * jolt, -.16 * abs(jolt))))
-        out.append((root, "rotation_euler", (.05 * jolt, .02 * float(np.sin(ph).mean()) + .05 * jolt, 0)))
-        near = [min((abs(t % DUR - te) for te, q, _ in EV if q == m and 0 <= t % DUR - te < .4), default=9) for m in range(N)]
+        # Reaction of the frame: it moves against the summed swing.
+        out.append((root, "location", (-.20 * mean * order(t) ** .5 + .13 * jolt, 0, -.10 * abs(jolt))))
+        out.append((root, "rotation_euler", (0, .010 * mean + .035 * jolt, 0)))
         for m in range(N):
-            out.append((rods[m], "rotation_euler", (-.27, .62 * math.sin(ph[m]), 0)))
-            hop = .22 * abs(math.exp(-k / .35) * math.sin(k * 12 + m)) if 0 <= k < 2.5 else 0
-            pop = 1 + .055 * math.exp(-near[m] / .06)
-            y = (1.5 - m // 3) * CD
-            out.append((bases[m], "location", (home[m], y, hop)))
-            out.append((bases[m], "rotation_euler", (0, .05 * rngk[m] * hop * 4, .25 * rngk[m] * hop)))
-            out.append((bases[m], "scale", (2 - pop, 2 - pop, pop)))
-            g = 1 + .45 * math.exp(-near[m] / .09)
-            out.append((tips[m], "scale", (g, g, g)))
+            ago = min((t % DUR - te for te, q, _ in EV if q == m and 0 <= t % DUR - te < .5), default=9)
+            out.append((pivots[m], "rotation_euler", (0, .62 * math.sin(ph[m]), 0)))
+            g = 1 + .16 * math.exp(-ago / .08)
+            out.append((balls[m], "scale", (g, g, g)))
+            # The ball rolls a little on its rod, which keeps its texture alive.
+            out.append((balls[m], "rotation_euler", (0, 0, 2 * math.pi * t / DUR * 2 + m)))
+            g = 1 + 1.3 * math.exp(-ago / .10)
+            out.append((beads[m], "scale", (g, g, g)))
         a = 2 * math.pi * t / DUR
         push = .5 - .5 * math.cos(a)
-        B.aim(cam, (1.5 * math.sin(a), -13.6 + .5 * push, 12.4 - 1.4 * push), (0, -.15, .05 + .05 * jolt), .02 * math.sin(a))
+        B.aim(cam, (1.1 * math.sin(a), -27.9 + push, 5.0 + .3 * math.cos(a)), (0, 0, 2.72), .008 * math.sin(a))
         out += [(cam, "location", tuple(cam.location)), (cam, "rotation_euler", tuple(cam.rotation_euler))]
         return out
 

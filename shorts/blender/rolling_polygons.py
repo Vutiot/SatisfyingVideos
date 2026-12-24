@@ -115,7 +115,6 @@ def audio(path):
 
 
 def build():
-    import bpy
     from shorts.blender import stage as B
     s = B.reset()
     c = B.srgb
@@ -124,7 +123,6 @@ def build():
     gold = B.hammered("gold", c(255, 184, 82), 9)
     inner = [gold] * 4
     wire_m = B.hammered("wire", c(255, 190, 96), 3)
-    bpy.context.scene.world.node_tree.nodes["Background"].inputs[0].default_value = (.0016, .0024, .0036, 1)
     shapes, belts, kobj, crumbs, wires = [], [], [], [], []
     D = .95
     rng = np.random.default_rng(5)
@@ -172,9 +170,7 @@ def build():
             pool.append((b, rng.uniform(-1, 1), rng.uniform(.35, 1), rng.uniform(-1, .3), rng.uniform(-.5, .5)))
         crumbs.append(pool)
 
-    B.area((-6, -7, 11), (0, 0, 3), 2.2, 2600, (1, .93, .82))
-    B.area((7, 3, 6), (0, 0, 3), 3, 1200, (1, .80, .55))
-    B.area((3, -12, 0), (0, 0, 3), 5, 160, (.7, .82, 1))
+    B.night()
     cam = B.camera(72)
     ev = events()
 

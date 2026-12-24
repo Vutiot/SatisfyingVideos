@@ -18,7 +18,6 @@ DUR = 32.0
 LANES = 7
 HOP = 1.0               # up and down again, for every height
 A = 2.35                # rolling-circle radius of the cycloid
-CAPTION = "Different heights. Same time."
 CHORDS = [(45, [57, 60, 64, 69, 72, 76, 81]), (41, [57, 60, 65, 69, 72, 77, 81]),
           (48, [55, 60, 64, 67, 72, 76, 79]), (43, [55, 59, 62, 67, 71, 74, 79])]
 UP = np.arange(LANES) / (LANES - 1)
@@ -99,18 +98,17 @@ def audio(path):
         t = 2.0 * b
         root, ch = CHORDS[b % 4]
         m.add(S.pad(ch[:3], 2.0), t, .45, 0, .5)
-        sec = b // 4
-        for j in range(8):
-            tt = t + j * .25
-            if j % 4 == 0:
-                m.add(S.kick(), tt, 1.0 if sec != 0 or b > 1 else .7, 0, .05)
-            if j % 4 == 2 and sec >= 1:
-                m.add(S.snap(), tt, .42, 0, .15)
-            if sec >= 1 or b >= 2:
-                m.add(S.shaker(), tt, .5 if j % 2 else .28, .3, .1)
-            if j in (0, 3, 6):
-                m.add(S.bass(root, .45), tt, .72, 0, .03)
+        m.add(S.bass(root, 1.7), t, .55, 0, .05)
+        if b >= 4:
+            m.add(S.bass(root + 7, .7), t + 1.25, .3, 0, .05)
+        for j in range(2):
+            m.add(S.thud(56, 1.2), t + j, .38, 0, .2)
     m.write(path)
+
+
+def labels(t):
+    """Title, label, number and progress for the overlay."""
+    return "Different heights,", "same instant", "TIME TO THE BOTTOM", f"{HOP / 2:.2f} s", t / DUR
 
 
 def cycloid(s):
@@ -123,52 +121,36 @@ def build():
     from shorts.blender import stage as B
     B.reset()
     c = B.srgb
-    hues = [(236, 62, 58), (246, 134, 40), (250, 204, 66), (86, 190, 104), (30, 170, 186), (66, 104, 232), (176, 78, 210)]
-    makers = [B.clay, B.glaze, B.wool, B.stone, B.glaze, B.wool, B.clay]
-    trough = [B.wood("ramp0", c(232, 190, 134)), B.wood("ramp1", c(188, 126, 78))]
-    dark = B.wood("frame", c(74, 40, 34))
-    wall = B.plaster("wall", c(44, 104, 112))
-    B.mesh("floor", [(-16, -9, -1.0), (16, -9, -1.0), (16, 22, -1.0), (-16, 22, -1.0)], [(0, 1, 2, 3)], wall)
-    B.mesh("wall", [(-16, 9.6, -1), (16, 9.6, -1), (16, 9.6, 22), (-16, 9.6, 22)], [(0, 1, 2, 3)], wall)
-    GAP, R, HW = .76, .29, .35
+    ivory = c(236, 226, 206)
+    skins = [B.clay("clay", ivory), B.wood("wood", c(226, 200, 160)), B.wool("wool", ivory), B.glaze("glaze", c(240, 234, 220), (.10, .06, .03, 1))]
+    gold, wire = B.hammered("gold", c(255, 184, 82), 9), B.hammered("wire", c(255, 190, 96), 3)
+    GAP, R, RAIL = .80, .27, .13
     X = [(i - (LANES - 1) / 2) * GAP for i in range(LANES)]
     balls, bars, rings = [], [], []
     M = 90
     for i in range(LANES):
-        # A U-shaped channel swept along the cycloid.
-        prof = [(-HW, .20), (-HW + .05, .20)] + [(R * 1.02 * math.sin(a), R * 1.02 * (1 - math.cos(a))) for a in np.linspace(-1.05, 1.05, 13)] + [(HW - .05, .20), (HW, .20), (HW, -.17), (-HW, -.17)]
-        v, f = [], []
-        for q in range(M + 1):
-            s = math.sin(math.pi / 2 * q / M) if q else 0
-            y, z, th = cycloid(min(s, .999))
-            for px, pn in prof:
-                v.append((px, y - pn * math.sin(th), z + pn * math.cos(th)))
-        L = len(prof)
-        for q in range(M):
-            f += [(q * L + j, q * L + (j + 1) % L, (q + 1) * L + (j + 1) % L, (q + 1) * L + j) for j in range(L)]
-        f += [tuple(range(L))[::-1], tuple(range(M * L, (M + 1) * L))]
-        o = B.mesh(f"ramp{i}", v, f, trough[i % 2], False, .012, i)
-        o.location.x = X[i]
-        mat = makers[i](f"ball{i}", c(*hues[i]))
-        # Stripes of a second colour make the rolling visible.
-        b = B.place(B.ball_mesh(f"ball{i}", R, 56), f"ball{i}", mat, index=i)
-        band = B.clay(f"band{i}", c(252, 236, 208))
-        import bmesh, bpy
-        bm = bmesh.new()
-        bmesh.ops.create_cone(bm, segments=56, radius1=R * 1.012, radius2=R * 1.012, depth=.085)
-        me = bpy.data.meshes.new("band")
-        bm.to_mesh(me)
-        bm.free()
-        for ax in ((0, 0, 0), (math.pi / 2, 0, 0)):
-            r = B.place(me, "band", band, True, 0, i, b)
-            r.rotation_euler = ax
+        # Two thin rails follow the cycloid; the ball rides between them.
+        low = math.sqrt(R * R - RAIL * RAIL)
+        for x in (-RAIL, RAIL):
+            v, f = [], []
+            for q in range(M + 1):
+                y, z, th = cycloid(min(math.sin(math.pi / 2 * q / M), .999))
+                n = R - low
+                for j in range(8):
+                    a = 2 * math.pi * j / 8
+                    d = n + .011 * math.sin(a)
+                    v.append((x + .011 * math.cos(a), y - d * math.sin(th), z + d * math.cos(th)))
+            f = [(q * 8 + j, q * 8 + (j + 1) % 8, (q + 1) * 8 + (j + 1) % 8, (q + 1) * 8 + j) for q in range(M) for j in range(8)]
+            B.mesh(f"rail{i}", v, f, wire, True, 0, i).location.x = X[i]
+        b = B.place(B.ball_mesh(f"ball{i}", R, 56), f"ball{i}", skins[i % 4], index=i)
+        # A gold stud makes the rolling visible.
+        for sgn in (-1, 1):
+            st = B.place(B.ball_mesh(f"stud{i}", .06, 20), f"stud{i}", gold, index=i, parent=b)
+            st.location = (0, sgn * (R - .012), 0)
         balls.append(b)
-        bar = B.place(B.box_mesh(f"bar{i}", GAP * .90, .30, 1.0 - .055 * i), f"bar{i}", B.hammered(f"bar{i}", c(*hues[i]), 5), False, .05, i)
+        bar = B.place(B.box_mesh(f"bar{i}", GAP * .72, .12, .30), f"bar{i}", gold, False, .03, i)
         bars.append(bar)
-    B.place(B.box_mesh("sill", GAP * LANES + .3, 1.1, .5), "sill", dark, False, .06, 1).location = (0, -.55, -.52)
-    B.area((-6, -7, 11), (0, 3, 2), 2.8, 2300, (1, .9, .76))
-    B.area((7, -5, 6), (0, 2, 1.5), 4, 850, (.62, .76, 1))
-    B.area((0, 7.5, 9.5), (0, 3, 1), 3, 600, (1, .66, .74))
+    B.night()
     cam = B.camera(58)
     ev = events()
 
@@ -183,10 +165,10 @@ def build():
             # Rolling without slipping: angle = arc length / radius.
             out.append((balls[i], "rotation_euler", (-4 * A * s / R, 0, 0)))
             kick = math.exp(-age / .16) * math.cos(age * 26) * min(1, age / .012)
-            out.append((bars[i], "location", (X[i], -R - .16 - .17 * h * kick, .74)))
+            out.append((bars[i], "location", (X[i], -R - .07 - .17 * h * kick, R + .15)))
             out.append((bars[i], "rotation_euler", (.16 * h * kick, 0, 0)))
         a = 2 * math.pi * t / DUR
-        B.aim(cam, (1.7 * math.sin(a), -14.0 + .6 * math.cos(2 * a), 10.6), (0, 3.1, 1.62 + big), .015 * math.sin(a))
+        B.aim(cam, (1.7 * math.sin(a), -21.6 + .6 * math.cos(2 * a), 14.6), (0, 2.6, .92 + .5 * big), .01 * math.sin(a))
         out += [(cam, "location", tuple(cam.location)), (cam, "rotation_euler", tuple(cam.rotation_euler))]
         return out
 

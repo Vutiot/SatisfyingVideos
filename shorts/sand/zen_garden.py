@@ -168,8 +168,8 @@ def video(path_, stills=None):
                 continue
             still_tint = g
             x = min(1, (t - r0) / (r1 - r0))
-            rake = -80 + (H + 160) * x * x * (3 - 2 * x)
-            y1 = int(np.clip(rake, 0, H))
+            rake = 400 + 910 * x * x * (3 - 2 * x)      # only the part that holds the flower
+            y1 = int(rake) if x < 1 else H
             y0 = max(0, y1 - 260)
             h[:y0], tint[:y0] = flat[:y0], still_tint[:y0]
             if y1 > y0:
@@ -180,8 +180,10 @@ def video(path_, stills=None):
             continue
         light_sand(h, tint, PAL, GRIT, SPECK, out, .30, 1 + .035 * pulse)
         img = out.copy()
-        if rake is not None and rake < H + 60:
-            cv2.line(img, (0, int(rake)), (W, int(rake)), GOLD, 2, cv2.LINE_AA)
+        if rake is not None:
+            half = int(430 * min(1, x / .12, (1 - x) / .12))      # the line opens and closes from its centre
+            if half > 0:
+                cv2.line(img, (W // 2 - half, int(rake)), (W // 2 + half, int(rake)), GOLD, 2, cv2.LINE_AA)
         for z, r in balls:
             marble(img, z[0], z[1] - 2, r * (1 + .06 * pulse), 0, 0)
         for z, r, q in flying:

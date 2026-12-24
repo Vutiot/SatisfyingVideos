@@ -25,6 +25,14 @@ def reset():
     return s
 
 
+def night():
+    """Near-black surroundings, one warm key light and a gold rim."""
+    bpy.context.scene.world.node_tree.nodes["Background"].inputs[0].default_value = (.0016, .0024, .0036, 1)
+    area((-6, -7, 11), (0, 0, 3), 2.2, 2600, (1, .93, .82))
+    area((7, 3, 6), (0, 0, 3), 3, 1200, (1, .80, .55))
+    area((3, -12, 0), (0, 0, 3), 5, 160, (.7, .82, 1))
+
+
 def srgb(r, g, b):
     f = lambda c: (c / 255 / 12.92) if c <= 10 else ((c / 255 + .055) / 1.055) ** 2.4
     return f(r), f(g), f(b), 1
